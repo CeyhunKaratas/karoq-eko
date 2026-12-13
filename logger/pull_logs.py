@@ -39,7 +39,7 @@ def main():
             listing = buf.split(b"<<LS>>", 1)[1].split(b"<<END>>", 1)[0]
             break
     if listing is None:
-        sys.exit("Kart cevap vermedi")
+        sys.exit("No answer from the board")
 
     files = []
     for line in listing.decode(errors="replace").splitlines():
@@ -54,7 +54,7 @@ def main():
             continue
         dest = os.path.join(OUT, name)
         if os.path.exists(dest) and os.path.getsize(dest) == size:
-            print(name, "zaten var")
+            print(name, "already here")
             continue
         # Kart BT'ye bağlanmaya çalışırken (PIN denemeleri) ~40 sn cevap vermeyebilir.
         # Başlıktaki dosya adı istenenle aynı olmalı: geç gelen eski cevaplar atlanır.
@@ -70,7 +70,7 @@ def main():
                 want = int(head.split()[-1])
                 break
         if want is None:
-            print(name, "HATA: başlık yok")
+            print(name, "ERROR: no header")
             continue
         data = rest
         t0 = time.time()
@@ -78,11 +78,11 @@ def main():
             data += s.read(65536)
         data = data[:want]
         if len(data) != want:
-            print(name, f"HATA: {len(data)}/{want} bayt")
+            print(name, f"ERROR: {len(data)}/{want} bytes")
             continue
         with open(dest, "wb") as f:
             f.write(data)
-        print(name, f"{want} B, {time.time() - t0:.0f} sn")
+        print(name, f"{want} B, {time.time() - t0:.0f} s")
     s.close()
 
 

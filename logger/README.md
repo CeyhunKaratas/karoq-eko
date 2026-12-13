@@ -1,68 +1,68 @@
 # Karoq Logger v0.1
 
-ESP32 CYD (2.8" ILI9341) + Vgate iCar Pro 2S ile Skoda Karoq 2.0 TDI'dan veri toplar.
-Amaç: yakıt debisi adres adaylarını sürüşte doğrulamak ve ekran yazılımını masa başında
-geliştirmek için gerçek kayıt elde etmek.
+Records data from a Skoda Karoq 2.0 TDI with an ESP32 CYD (2.8" ILI9341) and a Vgate iCar Pro 2S.
+Purpose: check the candidate fuel flow addresses while driving, and get real recordings to develop
+the gauge firmware at the desk.
 
-## Yükleme
+## Upload
 
-1. microSD kartı (FAT32, en fazla 32 GB) karta tak.
-2. Kartı USB-C ile bilgisayara bağla.
-3. Bu klasörde:
+1. Insert a microSD card (FAT32, up to 32 GB) into the board.
+2. Connect the board to the PC with USB-C.
+3. In this folder:
    ```
    python -m platformio run -t upload
    ```
-   Port bulunamazsa kartın sürücüsü eksik olabilir (CH340 veya CP2102 USB-seri çipi).
+   If no port is found, the USB-serial driver may be missing (CH340 or CP2102 chip).
 
-USB seri porttan izlemek için:
+To watch the USB serial port:
 ```
 python -m platformio device monitor
 ```
 
-## İlk açılış
+## First start
 
-- 2,5 sn renk testi: dört şerit soldan sağa KIRMIZI, YEŞİL, MAVİ, BEYAZ olmalı.
-  Renkler yazılarla uyuşmuyorsa `platformio.ini` içinde `CYD_INVERT_COLORS=1` yapılır.
-- Ardından Bluetooth taraması (10 sn). Adında vlink/obd/icar/vgate/elm geçen ilk cihaza
-  bağlanır ve adresini hatırlar.
-- **Telefonda Car Scanner adaptöre bağlıysa ESP32 bağlanamaz.** Telefonun Bluetooth'unu kapat.
-- Bağlanırken PIN olarak sırayla 1234, 0000, 6789 denenir; çalışan PIN hatırlanır (`#BT_PIN_OK`).
-- Bağlı değilken ekrana dokununca (BT TARA) 10 sn tarama yapılır ve cihaz listesi çıkar.
-  Dokunulan cihaz adaptör olarak kaydedilir. Panel rezistif: kalemle ya da biraz bastırarak dokun.
+- 2.5 s colour test: four bars from left to right should be RED, GREEN, BLUE, WHITE.
+  If the colours don't match the labels, set `CYD_INVERT_COLORS=1` in `platformio.ini`.
+- Then a Bluetooth scan (10 s). It connects to the first device whose name contains
+  vlink/obd/icar/vgate/elm and remembers its address.
+- **If Car Scanner on the phone is connected to the adapter, the ESP32 can't connect.** Turn off the phone's Bluetooth.
+- PINs 1234, 0000, 6789 are tried in turn; the one that works is remembered (`#BT_PIN_OK`).
+- While not connected, tap the screen (BT SCAN) for a 10 s scan and a device list.
+  The device you tap is saved as the adapter. The panel is resistive: use a stylus or press a bit.
 
-## DID taraması
+## DID sweep
 
-Açılıştan sonra motor çalışıyor (devir > 500) ve araç duruyorsa **bir kez** `22 1000`–`22 12FF`
-aralığının tamamı sorulur (768 adres, ~1 dk). Bu sırada üst şeritte `DID 320/768 +45`
-(ilerleme / olumlu cevap) görünür, LED camgöbeği yanar. Bitene kadar araç hareket ettirilmemeli.
-Kayıtta `sweep` adlı satırlar; `#SWEEP_START` / `#SWEEP_END` arası.
-Amaç: aday adreslerin hiçbiri tutmazsa yakıt debisini kayıttan bulmak.
+After start-up, if the engine is running (rpm > 500) and the car is standing, the whole
+`22 1000`–`22 12FF` range is queried **once** (768 addresses, ~1 min). The top bar shows
+`DID 320/768 +45` (progress / positive answers) and the LED is cyan. Don't move the car until it ends.
+Log lines are named `sweep`, between `#SWEEP_START` / `#SWEEP_END`.
+Purpose: if none of the candidate addresses works, find the fuel flow in the recording.
 
 ## LED
 
-| Renk | Anlamı |
+| Colour | Meaning |
 |---|---|
-| Kırmızı | Bluetooth bağlantısı yok |
-| Mavi | Adaptör bağlı, ECU cevap vermiyor (kontak kapalı?) |
-| Yeşil yanıp sönme | Kayıt yapılıyor |
+| Red | No Bluetooth connection |
+| Blue | Adapter connected, ECU not answering (ignition off?) |
+| Blinking green | Recording |
 
-## Ekran
+## Screen
 
-- Üst satırlar: BT cihazı, ELM sürümü, kayıt dosyası ve satır sayısı, döngü hızı (Hz), hata sayısı.
-- Sarı sütun: aday UDS adresleri. **Rölantide ~0,9 L/h gösteren adres doğrudur.** "yok" = araç desteklemiyor.
-- Camgöbeği sütun: hesaplanan debiler (MAF + lambda, püskürtme miktarı + devir).
+- Top lines: BT device, ELM version, log file and row count, loop rate (Hz), error count.
+- Yellow column: candidate UDS addresses. **The one showing ~0.9 L/h at idle is right.** "n/a" = not supported by the car.
+- Cyan column: calculated flows (MAF + lambda, injection quantity + rpm).
 
-## Kayıt formatı
+## Log format
 
-`/log_NNNN.csv`, her açılışta yeni dosya. Satır başına: `t_ms,cmd,name,raw,value`
+`/log_NNNN.csv`, a new file at every start. One line each: `t_ms,cmd,name,raw,value`
 
-- `raw` her zaman ELM'in ham cevabıdır; formül yanlış olsa bile sonradan yeniden hesaplanır.
-- `#` ile başlayan satırlar olaylardır (BT_SEEN, INIT, DISABLED, ECU_LOST, ECU_BACK…).
-- Dosya saniyede bir diske yazılır; kontak kapanıp güç aniden giderse en fazla ~1 sn kaybolur.
+- `raw` is always the raw ELM answer, so values can be recalculated later even if a formula was wrong.
+- Lines starting with `#` are events (BT_SEEN, INIT, DISABLED, ECU_LOST, ECU_BACK…).
+- The file is flushed every second; if power drops with the ignition, at most ~1 s is lost.
 
-## Doğrulama sürüşü
+## Test drive
 
-1. Kontak aç, LED yeşil yanıp sönene kadar bekle.
-2. Skoda'da "Başlangıçtan itibaren" sayacını sıfırla.
-3. 10-15 dk sür: şehir içi + bekleme, birkaç kez gazdan ayak çekip süzülme, biraz sabit hız.
-4. Sonda Skoda ekranının fotoğrafını çek, SD karttaki son `log_NNNN.csv`'yi gönder.
+1. Turn the ignition on, wait until the LED blinks green.
+2. Reset the "Since start" trip computer in the car.
+3. Drive 10-15 min: city + waiting, a few coasts with the foot off the throttle, some constant speed.
+4. At the end, take a photo of the car's trip screen and copy the latest `log_NNNN.csv` from the SD card.

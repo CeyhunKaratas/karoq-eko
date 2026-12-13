@@ -60,7 +60,7 @@ def analyze(path):
             counters.setdefault(cmd[2:], []).append((t, d))
 
     if not series["spd"]:
-        print(f"{path}: sürüş verisi yok")
+        print(f"{path}: no driving data")
         return
 
     def at(name, t):
@@ -101,16 +101,16 @@ def analyze(path):
     cut = [(t, v) for t, v in series["f111a"] if (at("spd", t) or 0) > 10 and v <= 0.05]
 
     print(f"== {path}")
-    print(f"  süre {(t1 - t0) / 60:.1f} dk, mesafe {dist:.2f} km, max hız {max(v for _, v in sp)} km/h")
-    print(f"  111A örnek sayısı {len(series['f111a'])}, aralık {len(series['f111a']) and (t1 - t0) / len(series['f111a']):.2f} sn")
-    print(f"  yakıt 111A: {fuel_111a:.3f} L  -> {fuel_111a / dist * 100 if dist > 0.1 else float('nan'):.1f} L/100")
-    print(f"  yakıt 1139: {fuel_inj:.3f} L  -> {fuel_inj / dist * 100 if dist > 0.1 else float('nan'):.1f} L/100")
+    print(f"  duration {(t1 - t0) / 60:.1f} min, distance {dist:.2f} km, max speed {max(v for _, v in sp)} km/h")
+    print(f"  111A samples {len(series['f111a'])}, interval {len(series['f111a']) and (t1 - t0) / len(series['f111a']):.2f} s")
+    print(f"  fuel 111A: {fuel_111a:.3f} L  -> {fuel_111a / dist * 100 if dist > 0.1 else float('nan'):.1f} L/100")
+    print(f"  fuel 1139: {fuel_inj:.3f} L  -> {fuel_inj / dist * 100 if dist > 0.1 else float('nan'):.1f} L/100")
     if idle:
         idle.sort()
-        print(f"  rölanti 111A: n={len(idle)}, medyan {idle[len(idle) // 2]:.2f} L/h, min {idle[0]:.2f}, max {idle[-1]:.2f}")
-    print(f"  yakıt kesik (hız>10, 111A<=0.05): {len(cut)} örnek")
+        print(f"  idle 111A: n={len(idle)}, median {idle[len(idle) // 2]:.2f} L/h, min {idle[0]:.2f}, max {idle[-1]:.2f}")
+    print(f"  fuel cut (speed>10, 111A<=0.05): {len(cut)} samples")
     for k, v in counters.items():
-        print(f"  sayaç {k}: ilk {v[0][1]} son {v[-1][1]} (n={len(v)})")
+        print(f"  counter {k}: first {v[0][1]} last {v[-1][1]} (n={len(v)})")
 
     # lambda ölçeği: MAF ve 111A'dan gerçek lambda, ham 0134 ile karşılaştır
     pairs = []
@@ -122,9 +122,9 @@ def analyze(path):
             pairs.append((raw, m / (14.5 * fuel_gs)))
     if pairs:
         pairs.sort()
-        print("  0134 ham vs MAF/111A lambda (örnekler):")
+        print("  0134 raw vs MAF/111A lambda (samples):")
         for raw, lam in pairs[:: max(1, len(pairs) // 8)]:
-            print(f"    ham {raw:5d} (0x{raw:04X})  lambda~{lam:.2f}  ham/lambda={raw / lam:.0f}")
+            print(f"    raw {raw:5d} (0x{raw:04X})  lambda~{lam:.2f}  raw/lambda={raw / lam:.0f}")
     sweep = [e for e in events if "SWEEP" in e]
     if sweep:
         print("  " + " | ".join(sweep))

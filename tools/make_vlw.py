@@ -51,7 +51,7 @@ def main():
     lines.append("};")
     with open(out, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
-    print(out, len(blob), "bayt")
+    print(out, len(blob), "bytes")
 
 
 if __name__ == "__main__":

@@ -45,7 +45,7 @@ def read_csv(path):
     with path.open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle, delimiter=";")
         if not {"SECONDS", "PID", "VALUE"}.issubset(reader.fieldnames or []):
-            raise ValueError("SECONDS, PID ve VALUE sütunları gerekli")
+            raise ValueError("SECONDS, PID and VALUE columns are required")
         for row in reader:
             seconds = number(row.get("SECONDS"))
             pid = (row.get("PID") or "").strip()
@@ -87,7 +87,7 @@ def clock_time(seconds):
     hours, milliseconds = divmod(milliseconds, 3600000)
     minutes, milliseconds = divmod(milliseconds, 60000)
     secs, millis = divmod(milliseconds, 1000)
-    suffix = f" (+{days} gün)" if days else ""
+    suffix = f" (+{days} days)" if days else ""
     return f"{hours:02}:{minutes:02}:{secs:02}.{millis:03}{suffix}"
 
 
@@ -95,18 +95,18 @@ def summarize(path):
     series, times, obd_times = read_csv(path)
     print(f"\n{path}")
     duration = max(times) - min(times) if times else None
-    file_text = f"{duration / 60:.2f} dk" if duration is not None else "veri yok"
+    file_text = f"{duration / 60:.2f} min" if duration is not None else "no data"
     if not obd_times:
-        print(f"1. OBD: veri yok; toplam dosya süresi: {file_text}")
-        for label in ("2. Mesafe / maksimum hız", "3. MAF+lambda yakıt",
-                      "4. Yakıt kesik", "5. ECM yakıt debisi"):
-            print(f"{label}: veri yok")
+        print(f"1. OBD: no data; total file duration: {file_text}")
+        for label in ("2. Distance / max speed", "3. MAF+lambda fuel",
+                      "4. Fuel cut", "5. ECM fuel flow"):
+            print(f"{label}: no data")
         return
 
     start, end = min(obd_times), max(obd_times)
     span = end - start
-    print(f"1. OBD: {clock_time(start)} – {clock_time(end)}; "
-          f"{span / 60:.2f} dk; toplam dosya süresi: {file_text}")
+    print(f"1. OBD: {clock_time(start)} - {clock_time(end)}; "
+          f"{span / 60:.2f} min; total file duration: {file_text}")
     selected = {kind: find_pid(series, kind)
                 for kind in ("speed", "maf", "lambda", "ecm")}
     samples = {kind: series.get(pid, []) for kind, pid in selected.items()}
@@ -152,37 +152,37 @@ def summarize(path):
             ecm_values.append(ecm)
 
     speeds = [v for _, v in samples["speed"] if v is not None and v >= 0]
-    distance_text = f"{distance:.3f} km" if coverage["speed"] else "veri yok"
-    max_text = f"{max(speeds):.1f} km/h" if speeds else "veri yok"
-    print(f"2. Mesafe: {distance_text}; maksimum hız: {max_text}")
+    distance_text = f"{distance:.3f} km" if coverage["speed"] else "no data"
+    max_text = f"{max(speeds):.1f} km/h" if speeds else "no data"
+    print(f"2. Distance: {distance_text}; max speed: {max_text}")
     if coverage["fuel"]:
-        consumption = f"{100 * fuel / distance:.2f} L/100 km" if distance > 0 else "veri yok"
-        print(f"3. MAF+lambda yakıt: {fuel:.3f} L; tüketim: {consumption}")
+        consumption = f"{100 * fuel / distance:.2f} L/100 km" if distance > 0 else "no data"
+        print(f"3. MAF+lambda fuel: {fuel:.3f} L; consumption: {consumption}")
     else:
-        print("3. MAF+lambda yakıt: veri yok")
+        print("3. MAF+lambda fuel: no data")
     if coverage["cut"]:
-        cut_km = f"{cut_distance:.3f} km" if coverage["cut_distance"] else "veri yok"
-        print(f"4. Yakıt kesik: {cut_time:.2f} sn; mesafe: {cut_km}")
+        cut_km = f"{cut_distance:.3f} km" if coverage["cut_distance"] else "no data"
+        print(f"4. Fuel cut: {cut_time:.2f} s; distance: {cut_km}")
     else:
-        print("4. Yakıt kesik: veri yok")
+        print("4. Fuel cut: no data")
     if coverage["ecm"]:
-        print(f"5. ECM yakıt debisi (L/h): ortalama "
+        print(f"5. ECM fuel flow (L/h): mean "
               f"{ecm_sum / coverage['ecm']:.3f}; min {min(ecm_values):.3f}; "
               f"max {max(ecm_values):.3f}")
     else:
-        print("5. ECM yakıt debisi: veri yok")
+        print("5. ECM fuel flow: no data")
 
-    labels = {"speed": "hız", "fuel": "MAF+lambda", "cut": "lambda",
-              "cut_distance": "lambda+hız", "ecm": "ECM"}
-    partial = [f"{labels[key]} {value:.2f}/{span:.2f} sn"
+    labels = {"speed": "speed", "fuel": "MAF+lambda", "cut": "lambda",
+              "cut_distance": "lambda+speed", "ecm": "ECM"}
+    partial = [f"{labels[key]} {value:.2f}/{span:.2f} s"
                for key, value in coverage.items() if 0 < value < span - 1e-6]
     if partial:
-        print("   Ölçüm bulunan süre / OBD süresi: " + "; ".join(partial))
+        print("   Time with data / OBD time: " + "; ".join(partial))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("files", nargs="+", help="CSV dosyaları veya data/*.csv")
+    parser.add_argument("files", nargs="+", help="CSV files or data/*.csv")
     args = parser.parse_args()
     failed = False
     for pattern in args.files:
@@ -190,7 +190,7 @@ def main():
             try:
                 summarize(Path(filename))
             except (OSError, ValueError, csv.Error) as exc:
-                print(f"{filename}: hata: {exc}", file=sys.stderr)
+                print(f"{filename}: error: {exc}", file=sys.stderr)
                 failed = True
     return int(failed)
 

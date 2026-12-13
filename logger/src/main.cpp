@@ -48,7 +48,7 @@ static uint32_t lastFlush = 0;
 static String   btName = "-";
 static String   btAddr = "-";
 static String   elmVersion = "-";
-static String   status = "Basliyor";
+static String   status = "Starting";
 static bool     useCount = true;        // "010D1" gibi cevap sayısı eki
 static bool     extSessionTried = false;
 static bool     extSessionActive = false;
@@ -93,7 +93,7 @@ static void flushIfDue(bool force = false) {
 static void drawColorTest() {
   tft.fillScreen(TFT_BLACK);
   const uint16_t colors[] = {TFT_RED, TFT_GREEN, TFT_BLUE, TFT_WHITE};
-  const char* names[] = {"KIRMIZI", "YESIL", "MAVI", "BEYAZ"};
+  const char* names[] = {"RED", "GREEN", "BLUE", "WHITE"};
   for (int i = 0; i < 4; i++) {
     tft.fillRect(i * 80, 0, 80, 190, colors[i]);
     tft.setTextColor(i == 3 ? TFT_BLACK : TFT_WHITE, colors[i]);
@@ -102,8 +102,8 @@ static void drawColorTest() {
   }
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.setTextDatum(MC_DATUM);
-  tft.drawString("Renk testi - Karoq Logger v" FW_VERSION, 160, 205, 2);
-  tft.drawString("Renkler yazilarla uyusuyor mu?", 160, 225, 2);
+  tft.drawString("Colour test - Karoq Logger v" FW_VERSION, 160, 205, 2);
+  tft.drawString("Do the colours match the labels?", 160, 225, 2);
 }
 
 static void drawStatic() {
@@ -116,7 +116,7 @@ static void drawStatic() {
   tft.drawRoundRect(88, 1, 82, 18, 4, TFT_YELLOW);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(TFT_YELLOW, 0x2104);
-  tft.drawString("BT TARA", 129, 10, 2);
+  tft.drawString("BT SCAN", 129, 10, 2);
   tft.setTextDatum(TL_DATUM);
 }
 
@@ -163,7 +163,7 @@ static void drawCell(int col, int row, const char* label, const String& val, uin
 }
 
 static String uds(const char* cmd, int dec) {
-  if (pidDisabled(cmd)) return "yok";
+  if (pidDisabled(cmd)) return "n/a";
   return fmt(pidValue(cmd), dec);
 }
 
@@ -183,13 +183,13 @@ static void drawUi() {
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.drawString("ELM: " + elmVersion + (extSessionActive ? "  [10 03]" : ""), 4, 42, 2);
   tft.setTextColor(sdOk ? TFT_WHITE : TFT_ORANGE, TFT_BLACK);
-  tft.drawString((sdOk ? logName + "  " + String(logRows) + " satir" : String("SD KART YOK - kayit yapilmiyor")) +
-                 "   " + fmt(cycleHz, 1) + " Hz  hata " + String(errCount), 4, 60, 2);
+  tft.drawString((sdOk ? logName + "  " + String(logRows) + " rows" : String("NO SD CARD - not recording")) +
+                 "   " + fmt(cycleHz, 1) + " Hz  err " + String(errCount), 4, 60, 2);
   tft.setTextPadding(0);
 
   // sütun 1: temel değerler
-  drawCell(0, 0, "HIZ km/h",  fmt(pidValue("010D"), 0));
-  drawCell(0, 1, "DEVIR",     fmt(pidValue("010C"), 0));
+  drawCell(0, 0, "SPEED km/h",  fmt(pidValue("010D"), 0));
+  drawCell(0, 1, "RPM",       fmt(pidValue("010C"), 0));
   drawCell(0, 2, "MAF g/s",   fmt(pidValue("0110"), 1));
   drawCell(0, 3, "LAMBDA",    fmt(pidValue("0134"), 2));
   // sütun 2: aday adresler (rölantide ~0.9 L/h bekleniyor)
@@ -199,8 +199,8 @@ static void drawUi() {
   drawCell(1, 3, "22 1139 mg",uds("221139", 2), TFT_YELLOW);
   // sütun 3: hesaplananlar
   drawCell(2, 0, "MAF+L L/h", fmt(mafFuelLh(), 2), TFT_CYAN);
-  drawCell(2, 1, "ENJ L/h",   fmt(injFuelLh(), 2), TFT_CYAN);
-  drawCell(2, 2, "SU C",      fmt(pidValue("0105"), 0));
+  drawCell(2, 1, "INJ L/h",   fmt(injFuelLh(), 2), TFT_CYAN);
+  drawCell(2, 2, "COOL C",    fmt(pidValue("0105"), 0));
   drawCell(2, 3, "VOLT",      fmt(pidValue("ATRV"), 1));
 }
 
@@ -241,7 +241,7 @@ static void dumpFile(String name) {
   if (!name.startsWith("/")) name = "/" + name;
   flushIfDue(true);
   File f = SD.open(name, FILE_READ);
-  if (!f) { Serial.println("<<ERR yok " + name + ">>"); return; }
+  if (!f) { Serial.println("<<ERR missing " + name + ">>"); return; }
   Serial.printf("<<BEGIN %s %u>>\n", name.c_str(), (unsigned)f.size());
   uint8_t buf[512];
   while (f.available()) {
@@ -261,7 +261,7 @@ static void pollSerial() {
     String cmd = serialCmd;
     serialCmd = "";
     cmd.trim();
-    if (!sdOk) { Serial.println("<<ERR SD yok>>"); continue; }
+    if (!sdOk) { Serial.println("<<ERR no SD>>"); continue; }
     if (cmd == "LS") {
       flushIfDue(true);
       Serial.println("<<LS>>");
@@ -440,7 +440,7 @@ static bool tryConnect(const String& addr) {
   for (int k = 0; k < BT_PIN_COUNT; k++) {
     int pi = (first + k) % BT_PIN_COUNT;
     SerialBT.setPin(BT_PINS[pi]);
-    setStatus(String("BT bagl. PIN ") + BT_PINS[pi]);
+    setStatus(String("BT conn. PIN ") + BT_PINS[pi]);
     if (SerialBT.connect(BTAddress(addr))) {
       logEvent(String("BT_PIN_OK,") + BT_PINS[pi]);
       prefs.begin("logger", false);
@@ -467,11 +467,11 @@ static bool connectAdapter() {
     logEvent("BT_SAVED_FAILED," + saved);
   }
 
-  setStatus("BT taraniyor");
+  setStatus("BT scanning");
   BTScanResults* res = SerialBT.discover(10000);
   if (!res || res->getCount() == 0) {
-    logEvent("BT_SCAN,0 cihaz");
-    setStatus("BT cihaz yok");
+    logEvent("BT_SCAN,0 devices");
+    setStatus("No BT devices");
     return false;
   }
   String found, foundName;
@@ -483,7 +483,7 @@ static bool connectAdapter() {
     if (!found.length() && nameMatches(n)) { found = a; foundName = n; }
   }
   if (!found.length()) {
-    setStatus("OBD adaptor yok");
+    setStatus("No OBD adapter");
     return false;
   }
   btName = foundName;
@@ -574,11 +574,11 @@ static void drawCross(int x, int y, uint16_t c) {
 
 // Elle tarama: bulunan cihazları listeler, dokunulan cihazı adaptör olarak kaydeder.
 static void manualScan() {
-  if (SerialBT.connected()) { setStatus("BT zaten bagli"); return; }
+  if (SerialBT.connected()) { setStatus("BT already connected"); return; }
   tft.fillScreen(TFT_BLACK);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-  tft.drawString("BT taraniyor (10 sn)...", 4, 4, 2);
+  tft.drawString("BT scanning (10 s)...", 4, 4, 2);
   led(false, false, true);
   BTScanResults* res = SerialBT.discover(10000);
   int n = res ? min((int)res->getCount(), 8) : 0;
@@ -587,7 +587,7 @@ static void manualScan() {
   String names[8], addrs[8];
   tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.drawString(n ? "Adaptoru sec (dokun) - 30 sn" : "Cihaz bulunamadi", 4, 4, 2);
+  tft.drawString(n ? "Tap your adapter - 30 s" : "No devices found", 4, 4, 2);
   for (int i = 0; i < n; i++) {
     BTAdvertisedDevice* d = res->getDevice(i);
     names[i] = d->haveName() ? String(d->getName().c_str()) : String("?");
@@ -603,7 +603,7 @@ static void manualScan() {
   tft.fillRect(0, 220, 320, 20, 0x4208);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(TFT_WHITE, 0x4208);
-  tft.drawString("IPTAL", 160, 230, 2);
+  tft.drawString("CANCEL", 160, 230, 2);
   tft.setTextDatum(TL_DATUM);
 
   uint32_t t0 = millis();
@@ -632,7 +632,7 @@ static void manualScan() {
 // ELM kurulumu
 
 static bool initElm() {
-  setStatus("ELM kuruluyor");
+  setStatus("ELM setup");
   elmCmd("ATZ", 2500);
   delay(300);
   const char* init[] = {"ATE0", "ATL0", "ATS0", "ATH0", "ATSP6", "ATSH7E0", "ATCRA7E8", "ATAT1"};
@@ -645,7 +645,7 @@ static bool initElm() {
   logEvent("PROTO," + elmCmd("ATDPN", 1000));
 
   // ECU cevap veriyor mu?
-  setStatus("ECU bekleniyor");
+  setStatus("Waiting for ECU");
   String r = elmCmd("0100", 3000);
   logEvent("PROBE,0100," + r);
   if (isError(r)) return false;
@@ -691,7 +691,7 @@ static void didSweep() {
       flushIfDue();
     }
   }
-  logEvent("SWEEP_END," + String(pos) + " olumlu");
+  logEvent("SWEEP_END," + String(pos) + " positive");
   flushIfDue(true);
 }
 
@@ -741,12 +741,12 @@ void loop() {
     // ECU cevap verene kadar (kontak açılana kadar) kurulumu tekrarla
     while (!initElm()) {
       if (!SerialBT.connected()) return;
-      setStatus("ECU yok (kontak?)");
+      setStatus("No ECU (ignition?)");
       delay(2000);
     }
     lastEcuOk = millis();
     ecuAlive = true;
-    setStatus("Kayit");
+    setStatus("Recording");
   }
 
   uint32_t cycleStart = millis();
@@ -799,10 +799,10 @@ void loop() {
   if (dt > 0) cycleHz = cycleHz * 0.8f + (1000.0f / dt) * 0.2f;
 
   if (ecuAlive) {
-    status = "Kayit";
+    status = "Recording";
     led(false, (millis() / 250) % 2, false);   // yeşil yanıp sönme = kayıt
   } else {
-    status = "ECU yok";
+    status = "No ECU";
     led(false, false, true);
   }
 
