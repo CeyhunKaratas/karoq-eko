@@ -1,0 +1,14 @@
+# local data
+data/
+docs/
+firmware/
+*.zip
+
+# personal settings (adapter MAC, WiFi password)
+gauge/src/secrets.h
+
+# build
+.pio/
+*.exe
+__pycache__/
+.vscode/
