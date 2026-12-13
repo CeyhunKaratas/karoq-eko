@@ -49,3 +49,7 @@ python -m platformio run -t upload
 
 Kişisel bir hobi projesidir. Aracın OBD soketine bağlanan her şeyi kendi sorumluluğunuzda kullanın;
 sürüş sırasında ekranla uğraşmayın.
+
+## Lisans
+
+MIT, bkz. `LICENSE`. `gauge/src/fonts/` içindeki fontlar Roboto'dan üretildi (Apache 2.0).
