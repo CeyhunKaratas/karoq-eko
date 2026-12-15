@@ -139,6 +139,9 @@ static Tone lastTone = Tone::White;
 static bool firstDraw = true;
 static char debugText[24] = "";
 static bool* wifiShown = nullptr;  // set while the WiFi screen is up
+static String fwText;
+
+void uiSetVersion(const char* v) { fwText = String("v") + v; }
 
 static void drawDebug(uint16_t barColor) {
   if (!debugText[0]) return;
@@ -180,7 +183,7 @@ static void drawBoot(const View& v) {
   tft.fillScreen(cBlack);
   topBar(cTrack);
   bool cont = v.tripDecided && v.tripContinues;
-  text(FontLabel, cont ? "this trip so far" : "last trip", W / 2, 30, TC_DATUM, cMuted);
+  text(FontLabel, v.tripSoFar ? "this trip so far" : "last trip", W / 2, 30, TC_DATUM, cMuted);
   drawBig(f1(v.lastAvg), cText, true);
   text(FontLabel, "L/100 km  -  " + km(v.lastKm), W / 2, 104, TC_DATUM, cMuted);
   text(FontValue, f1(v.lastFreeKm) + " km free", W / 2, 128, TC_DATUM, cBlue.txt);
@@ -189,6 +192,7 @@ static void drawBoot(const View& v) {
   const char* line = !v.tripDecided ? "checking engine temperature..."
                    : v.tripContinues ? "engine warm - trip continues" : "engine cold - new trip";
   text(FontLabel, line, W / 2, 196, TC_DATUM, cont ? cText : cMuted);
+  text(FontLabel, fwText, W - 6, 236, R_BASELINE, cMuted);
 }
 
 static void drawNoLink(const View& v) {
@@ -213,7 +217,7 @@ void uiDraw(const View& v) {
   switch (v.screen) {
     case Screen::Boot: {
       static int bootKey = -1;
-      int key = v.tripDecided * 2 + v.tripContinues + v.newFaults * 4;
+      int key = v.tripDecided * 2 + v.tripContinues + v.tripSoFar * 4 + v.newFaults * 8;
       if (full || key != bootKey) drawBoot(v);
       bootKey = key;
       break;
@@ -288,6 +292,7 @@ void uiWifi(const char* ssid, const char* pass, int clients, int secsLeft) {
     text(FontValue, pass, 40, 134, TL_DATUM, cText);
     text(FontLabel, "then open  192.168.4.1", 40, 168, TL_DATUM, cMuted);
     text(FontLabel, "tap the screen to close", W / 2, 226, C_BASELINE, cGray.bar);
+    text(FontLabel, fwText, W - 6, 24, TR_DATUM, cMuted);
     shown = true;
     firstDraw = false;
     lastKey = -99999;
@@ -315,7 +320,7 @@ void uiBacklight(uint8_t level) { ledcWrite(0, level); }
 
 void uiBegin(bool backlightOn) {
   tft.init();
-  tft.setRotation(1);
+  tft.setRotation(3);  // landscape, USB on the left
 #if CYD_INVERT_COLORS
   tft.invertDisplay(true);
 #endif
@@ -334,13 +339,14 @@ void uiBegin(bool backlightOn) {
   cText  = rgb(0xF1EFE8);
   cBlack = rgb(0x0B0B0B);
 
-  sBig.setColorDepth(16);
+  // 8-bit sprites: half the RAM, Bluetooth needs it
+  sBig.setColorDepth(8);
   sBig.createSprite(BIG_W, BIG_H);
   sBig.loadFont(FontBig);
-  sSpeed.setColorDepth(16);
+  sSpeed.setColorDepth(8);
   sSpeed.createSprite(SPD_W, SPD_H);
   sSpeed.loadFont(FontSpeed);
-  sCell.setColorDepth(16);
+  sCell.setColorDepth(8);
   sCell.createSprite(CELL_W, CELL_H);
   sCell.loadFont(FontValue);
 

@@ -79,9 +79,11 @@ void TripEngine::onCoolant(double t, float c) {
   decided_ = true;
   continued_ = c >= cfg_.warmCoolantC;
   if (!continued_) {
-    if (st_.trip.km > 0.1) st_.lastTrip = st_.trip;
+    if (st_.trip.km >= cfg_.minTripKm) {
+      st_.lastTrip = st_.trip;
+      st_.tripNo++;
+    }
     st_.trip = Totals();
-    st_.tripNo++;
     trendHead_ = trendCount_ = 0;
   }
   addTo(st_.trip, pending_);
@@ -173,8 +175,10 @@ View TripEngine::view(double t, bool bootScreen) const {
     v.screen = Screen::Boot;
     v.tripDecided = decided_;
     v.tripContinues = continued_;
-    // continued: the trip so far; new trip (or undecided): the stored, finished one
-    const Totals& shown = decided_ ? (continued_ ? st_.trip : st_.lastTrip) : st_.trip;
+    // the stored trip, or the one before it when that is over or too short to count
+    bool current = st_.trip.km >= cfg_.minTripKm && (!decided_ || continued_);
+    const Totals& shown = current ? st_.trip : st_.lastTrip;
+    v.tripSoFar = current && decided_;
     v.lastAvg = (float)shown.avg();
     v.lastKm = (float)shown.km;
     v.lastFreeKm = (float)shown.freeKm;

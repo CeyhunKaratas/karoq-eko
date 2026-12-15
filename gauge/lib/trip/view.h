@@ -30,5 +30,6 @@ struct View {
   float lastAvg = 0, lastKm = 0, lastFreeKm = 0;
   bool  tripDecided = false;  // coolant read yet?
   bool  tripContinues = false;
+  bool  tripSoFar = false;      // boot screen: the numbers are the running trip, not the last one
   uint8_t newFaults = 0;
 };

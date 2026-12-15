@@ -26,11 +26,12 @@ struct TripState {
   Totals lastTank;              // the tank before the last refuel (history)
   float prevTankAvg = 0;        // average of the previous tank (reference fallback)
   float tankLevel = -1;         // last known tank level, L (-1 = unknown)
-  uint32_t tripNo = 0;
+  uint32_t tripNo = 1;          // number of the current trip
   uint32_t refuels = 0;
 };
 
 struct TripConfig {
+  float minTripKm = 1;         // shorter trips are not kept (engine started for a moment, parking moves)
   float warmCoolantC = 50;     // coolant at start >= this: same trip continues
   float driveMinKmh = 10;      // L/100 shown from this speed
   float driveExitKmh = 8;      // hysteresis

@@ -15,8 +15,15 @@
 // Desk testing: logger CSV lines on USB serial are replayed (tools/replay_to_board.py).
 //   #BOOT   simulate a power-up       #RESET  forget the stored trip state
 //   #SLEEP  go to sleep now           #WIFI   open WiFi now
+//   #LS     list the SD card          #RM /path  delete a file (or an empty folder)
+//   #ADDR aa:bb:cc:dd:ee:ff[,name]    adapter to use (#ADDR alone: back to the default)
 
 #include <Arduino.h>
+#include <SD.h>
+
+#include <dirent.h>
+#include <sys/stat.h>
+#include <vector>
 #include <driver/gpio.h>
 #include <esp_bt.h>
 #include <esp_sleep.h>
@@ -30,7 +37,7 @@
 #include "ui.h"
 #include "web.h"
 
-#define FW_VERSION "1.0"
+#define FW_VERSION "1.0.9"
 
 static const int PIN_LED_R = 4, PIN_LED_G = 16, PIN_LED_B = 17;  // active LOW
 static const int PIN_BL = 21;
@@ -125,6 +132,22 @@ static void goSleep(const char* why) {
 
 static void wifiOpen(bool ignition) { restartInto(ignition ? M_WIFI_IGN : M_WIFI_MANUAL, "WIFI_ON"); }
 
+// Why the chip started: power, crash, watchdog, brownout... Written next to the version in the raw log.
+static const char* resetText() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:   return "poweron";
+    case ESP_RST_SW:        return "software";
+    case ESP_RST_PANIC:     return "crash";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:       return "watchdog";
+    case ESP_RST_DEEPSLEEP: return "sleepwake";
+    case ESP_RST_BROWNOUT:  return "brownout";
+    case ESP_RST_EXT:       return "external";
+    default:                return "other";
+  }
+}
+
 // The car answered while probing (or the screen was touched): switch the gauge on.
 static void gaugeStart(const char* why) {
   if (gaugeOn) return;
@@ -132,8 +155,51 @@ static void gaugeStart(const char* why) {
   uiBacklight(255);
   powerUp(why);
   if (rawLogOpen()) Serial.printf("#RAWLOG,%s\n", rawLogName());
-  rawLogEvent(millis(), "FW," FW_VERSION);
+  rawLogEvent(millis(), (String("FW," FW_VERSION ",reset=") + resetText() + ",start=" + why).c_str());
   rtc.sleeps = 0;
+}
+
+// SD maintenance over USB
+// plain readdir on the VFS mount: the File API stops (or aborts) after a folder here
+static void listDir(const String& path, uint64_t& total, int& count) {
+  std::vector<String> dirs;
+  String base = String("/sd") + (path == "/" ? "" : path);
+  DIR* d = opendir(base.c_str());
+  if (!d) { Serial.printf("#LS_FAIL,%s\n", path.c_str()); return; }
+  while (struct dirent* e = readdir(d)) {
+    String rel = (path == "/" ? "" : path) + "/" + e->d_name;
+    struct stat st;
+    if (stat((String("/sd") + rel).c_str(), &st) != 0) { Serial.printf("#LS,%s,?\n", rel.c_str()); continue; }
+    if (S_ISDIR(st.st_mode)) {
+      Serial.printf("#LS,%s/,dir\n", rel.c_str());
+      dirs.push_back(rel);
+    } else {
+      Serial.printf("#LS,%s,%lu\n", rel.c_str(), (unsigned long)st.st_size);
+      total += st.st_size;
+      count++;
+    }
+  }
+  closedir(d);
+  for (auto& sub : dirs) listDir(sub, total, count);
+}
+
+static void sdList() {
+  uint64_t total = 0;
+  int count = 0;
+  listDir("/", total, count);
+  Serial.printf("#LS_END,files=%d,bytes=%llu,used_mb=%llu,card_mb=%llu\n", count, total,
+                SD.usedBytes() / 1048576ULL, SD.totalBytes() / 1048576ULL);
+}
+
+static void sdRemove(const String& path) {
+  bool ok = false;
+  if (path.startsWith("/") && path.length() > 1 && path.indexOf("..") < 0) {
+    File f = SD.open(path);
+    bool dir = f && f.isDirectory();
+    f.close();
+    ok = dir ? SD.rmdir(path) : SD.remove(path);
+  }
+  Serial.printf("#RM,%s,%s\n", path.c_str(), ok ? "ok" : "fail");
 }
 
 // inputs
@@ -144,6 +210,15 @@ static void handleSerialLine(String& line) {
   if (line == "#RESET") { storeSave(TripState()); powerUp("reset"); return; }
   if (line == "#SLEEP") { goSleep("serial"); return; }
   if (line == "#WIFI") { if (!webActive()) wifiOpen(false); return; }
+  if (line == "#LS") { sdList(); return; }
+  if (line.startsWith("#RM ")) { sdRemove(line.substring(4)); return; }
+  if (line.startsWith("#ADDR")) {
+    String a = line.substring(5);
+    a.trim();
+    int c = a.indexOf(',');
+    obdSetAdapter(c < 0 ? a : a.substring(0, c), c < 0 ? String("") : a.substring(c + 1));
+    return;
+  }
   if (line[0] == '#') return;
   int c1 = line.indexOf(','), c2 = line.indexOf(',', c1 + 1), c3 = line.indexOf(',', c2 + 1);
   if (c1 < 0 || c2 < 0 || c3 < 0) return;
@@ -186,7 +261,7 @@ static void handleObd() {
 static void history() {
   const TripState& st = engine.state();
   if (st.tripNo != seenTripNo) {
-    if (st.lastTrip.km > 0.1) historyTrip(st.tripNo - 1, st.lastTrip);
+    historyTrip(st.tripNo - 1, st.lastTrip);  // the number only moves on when a trip was kept
     seenTripNo = st.tripNo;
   }
   if (st.refuels != seenRefuels) {
@@ -211,7 +286,7 @@ void setup() {
   gpio_deep_sleep_hold_dis();
   pinMode(PIN_LED_R, OUTPUT); pinMode(PIN_LED_G, OUTPUT); pinMode(PIN_LED_B, OUTPUT);
   led(false, false, false);
-  Serial.setRxBufferSize(4096);
+  Serial.setRxBufferSize(1024);
   Serial.begin(115200);
 
   esp_sleep_wakeup_cause_t wake = esp_sleep_get_wakeup_cause();
@@ -220,11 +295,19 @@ void setup() {
   if (wake == ESP_SLEEP_WAKEUP_EXT0) mode = M_NORMAL;  // touched: show the gauge
   uint32_t sleeps = rtcOk ? rtc.sleeps : 0;
   rtc = {RTC_MAGIC, M_NORMAL, sleeps};  // a crash in any mode comes back in normal mode
-  Serial.printf("#FW,%s,mode=%u,wake=%d,sleeps=%u\n", FW_VERSION, (unsigned)mode, (int)wake, (unsigned)sleeps);
+  Serial.printf("#FW,%s,mode=%u,wake=%d,sleeps=%u,reset=%s\n", FW_VERSION, (unsigned)mode, (int)wake, (unsigned)sleeps,
+                resetText());
 
+  auto heap = [](const char* at) {
+    Serial.printf("#HEAP,%s,%u,%u\n", at, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+  };
+  heap("boot");
+  uiSetVersion(FW_VERSION);
   uiBegin(mode != M_PROBE);
+  heap("ui");
   touchBegin();
   if (!storeBegin()) Serial.println("#SD_FAIL");
+  heap("sd");
   healthBegin();
 
   if (mode == M_WIFI_IGN || mode == M_WIFI_MANUAL) {
@@ -236,6 +319,7 @@ void setup() {
     return;
   }
   if (mode == M_NORMAL) gaugeStart("power");
+  heap("gauge");
   lastCarMs = millis();
   obdBegin();
 }

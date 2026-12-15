@@ -26,7 +26,19 @@ static uint32_t crc32(const uint8_t* d, size_t n) {
 
 bool storeBegin() {
   sdSpi.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
-  ready = SD.begin(SD_CS, sdSpi, 20000000);
+  // every open-file slot costs ~4.6 KB of heap (4 KB sector cache): raw log + one more is all we use
+  // the card sometimes does not answer right after power-up: try again, slower from the third time on
+  const int TRIES = 5;
+  for (int i = 0; i < TRIES; i++) {
+    uint32_t t0 = millis();
+    ready = SD.begin(SD_CS, sdSpi, i < 2 ? 20000000 : 4000000, "/sd", 3);
+    if (ready && i == 0) break;
+    Serial.printf("#SD_TRY,%d,%s,%ums,heap=%u\n", i + 1, ready ? "ok" : "fail", (unsigned)(millis() - t0),
+                  (unsigned)ESP.getFreeHeap());
+    if (ready) break;
+    SD.end();
+    delay(150);
+  }
   return ready;
 }
 

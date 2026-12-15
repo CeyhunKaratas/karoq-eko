@@ -112,7 +112,7 @@ static void synthetic() {
   CHECK(e.tripContinued(), "warm engine should continue the trip");
   CHECK(near(e.state().trip.km, km, 1e-6), "trip km kept");
   v = e.view(t, true);
-  CHECK(near(v.lastKm, km, 0.01), "boot shows the continuing trip");
+  CHECK(near(v.lastKm, km, 0.01) && v.tripSoFar, "boot shows the continuing trip");
 
   // cold restart -> new trip, old one becomes lastTrip
   saved = e.state();
@@ -122,6 +122,21 @@ static void synthetic() {
   CHECK(!e.tripContinued() && e.state().trip.km == 0, "cold engine should start a new trip");
   CHECK(near(e.state().lastTrip.km, km, 1e-6), "previous trip kept as lastTrip");
   CHECK(near(e.view(t, true).lastKm, km, 0.01), "boot shows the finished trip");
+
+  // started and moved a little, then cold again: not a trip
+  uint32_t no = e.state().tripNo;
+  drive(e, t, 36, 30, 3);  // 0.3 km
+  for (int i = 0; i < 2; i++) {
+    saved = e.state();
+    t += 7200;
+    e.begin(saved, t);
+    CHECK(near(e.view(t, true).lastKm, km, 0.01), "boot should skip the short trip");
+    e.onCoolant(t, i ? 15 : 85);
+    v = e.view(t, true);
+    CHECK(near(v.lastKm, km, 0.01) && !v.tripSoFar, "boot should show the last real trip");
+  }
+  CHECK(e.state().tripNo == no && near(e.state().lastTrip.km, km, 1e-6), "short trip must not be kept");
+  CHECK(e.state().trip.km == 0, "short trip dropped");
 
   // refuel: after a long tank (> 20 km) the tank jumps 40 -> 55 while standing
   drive(e, t, 1800, 50, 3);

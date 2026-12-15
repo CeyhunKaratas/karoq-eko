@@ -2,6 +2,8 @@
 #include "view.h"
 
 void uiBegin(bool backlightOn = true);
+// Firmware version, shown small on the boot summary and the WiFi screen
+void uiSetVersion(const char* v);
 void uiSleep();  // panel off before deep sleep
 // Draws the view. Static parts are redrawn only when the screen changes;
 // numbers are drawn through sprites so they do not flicker.

@@ -72,13 +72,13 @@ fetch('/summary.json').then(r=>r.json()).then(s=>{
  $('fnow').innerHTML='<small>last read: '+s.faults_now+'</small>';
  $('files').innerHTML='<p><small>SD: '+s.sd_used_mb+' / '+s.sd_total_mb+' MB · '+s.raw_logs+' raw logs</small></p>';
 });
-function table(id,url,cols){fetch(url).then(r=>r.ok?r.text():'').then(t=>{
+function table(id,url,cols,keep){fetch(url).then(r=>r.ok?r.text():'').then(t=>{
  const rows=t.trim().split('\n').filter(x=>x);if(rows.length<2){$(id).innerHTML='<tr><td><small>none yet</small></td></tr>';return;}
- const h=rows[0].split(',');const idx=cols.map(c=>h.indexOf(c));
+ const h=rows[0].split(',');const body=rows.slice(1).filter(r=>!keep||keep(r.split(',')));const idx=cols.map(c=>h.indexOf(c));
  let html='<tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr>';
- for(const r of rows.slice(1).reverse().slice(0,30)){const v=r.split(',');html+='<tr>'+idx.map(i=>'<td>'+(v[i]||'').replace('T',' ').slice(0,16)+'</td>').join('')+'</tr>';}
+ for(const r of body.reverse().slice(0,30)){const v=r.split(',');html+='<tr>'+idx.map(i=>'<td>'+(v[i]||'').replace('T',' ').slice(0,16)+'</td>').join('')+'</tr>';}
  $(id).innerHTML=html;});}
-table('trips','/file?name=/trips.csv',['ended_at','km','avg_l100','free_km','idle_min']);
+table('trips','/file?name=/trips.csv',['ended_at','km','avg_l100','free_km','idle_min'],v=>+v[2]>=1);
 table('tanks','/file?name=/tanks.csv',['at','km','fuel_l','avg_l100']);
 table('faults','/file?name=/faults.csv',['at','kind','code','event']);
 table('battery','/file?name=/battery.csv',['at','rest_v','crank_min_v','charge_v']);
