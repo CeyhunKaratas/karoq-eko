@@ -325,6 +325,14 @@ static bool initElm() {
   return true;
 }
 
+// Until the ECU answers. The adapter measures the battery without it.
+static void waitEcu() {
+  while (bt.connected() && !paused && !initElm()) {
+    push("ATRV", elm("ATRV"));
+    vTaskDelay(pdMS_TO_TICKS(2000));
+  }
+}
+
 // task
 static void query(const char* cmd) {
   String req = cmd;
@@ -350,7 +358,7 @@ static void task(void*) {
     }
     state = LinkState::WaitingEcu;
     loadInitMode();
-    while (bt.connected() && !paused && !initElm()) vTaskDelay(pdMS_TO_TICKS(2000));
+    waitEcu();
     if (!bt.connected() || paused) continue;
 
     if (!dtcDone) {
@@ -388,7 +396,7 @@ static void task(void*) {
       if (millis() - lastOk > ECU_TIMEOUT_MS) {  // ignition off: ECU stopped answering
         event("ECU_LOST");
         state = LinkState::WaitingEcu;
-        while (bt.connected() && !paused && !initElm()) vTaskDelay(pdMS_TO_TICKS(2000));
+        waitEcu();
         if (!bt.connected() || paused) break;
         event("ECU_BACK");
         state = LinkState::Running;

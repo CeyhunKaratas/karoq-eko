@@ -81,7 +81,7 @@ function table(id,url,cols,keep){fetch(url).then(r=>r.ok?r.text():'').then(t=>{
 table('trips','/file?name=/trips.csv',['ended_at','km','avg_l100','free_km','idle_min'],v=>+v[2]>=1);
 table('tanks','/file?name=/tanks.csv',['at','km','fuel_l','avg_l100']);
 table('faults','/file?name=/faults.csv',['at','kind','code','event']);
-table('battery','/file?name=/battery.csv',['at','rest_v','crank_min_v','charge_v']);
+table('battery','/file?name=/battery.csv',['at','kind','volts']);
 $('upf').onsubmit=e=>{e.preventDefault();const f=$('bin').files[0];if(!f)return;
  const x=new XMLHttpRequest();x.open('POST','/update');
  x.upload.onprogress=p=>$('ups').textContent='uploading '+Math.round(p.loaded/p.total*100)+' %';

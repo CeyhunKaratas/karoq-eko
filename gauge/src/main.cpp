@@ -37,7 +37,7 @@
 #include "ui.h"
 #include "web.h"
 
-#define FW_VERSION "1.0.9"
+#define FW_VERSION "1.0.10"
 
 static const int PIN_LED_R = 4, PIN_LED_G = 16, PIN_LED_B = 17;  // active LOW
 static const int PIN_BL = 21;
@@ -51,9 +51,13 @@ static const uint32_t PROBE_MS = 40000;           // timer wake: look for the ca
 
 // state kept across restarts / sleep
 enum Mode : uint32_t { M_NORMAL = 0, M_WIFI_IGN = 1, M_WIFI_MANUAL = 2, M_PROBE = 3 };
-struct Rtc { uint32_t magic; uint32_t mode; uint32_t sleeps; };
-static const uint32_t RTC_MAGIC = 0x4B524F51;
+struct Rtc { uint32_t magic; uint32_t mode; uint32_t sleeps; uint32_t restAt; };
+static const uint32_t RTC_MAGIC = 0x4B524F52;
 RTC_NOINIT_ATTR static Rtc rtc;
+
+// Battery rest voltage: first after ~3 h parked (sleeps, see goSleep), then about twice a day.
+static const uint32_t REST_FIRST = 80, REST_EVERY = 68;
+static uint32_t restAt = 0;        // value of sleeps at the last stored rest voltage, 0 = none since parking
 
 static TripEngine engine;
 static Mode mode = M_NORMAL;
@@ -102,7 +106,7 @@ static void restartInto(Mode m, const char* why) {
   rawLogEvent(millis(), why);
   if (gaugeOn) saveState();
   rawLogClose();
-  rtc = {RTC_MAGIC, m, 0};
+  rtc = {RTC_MAGIC, m, 0, 0};
   delay(50);
   ESP.restart();
 }
@@ -116,7 +120,7 @@ static void goSleep(const char* why) {
   if (gaugeOn) saveState();
   rawLogClose();
   Serial.flush();
-  rtc = {RTC_MAGIC, M_PROBE, sleeps};
+  rtc = {RTC_MAGIC, M_PROBE, sleeps, sleeps ? restAt : 0};
 
   uiSleep();
   digitalWrite(PIN_BL, LOW);
@@ -250,7 +254,11 @@ static void handleObd() {
       if (gaugeOn && (!strncmp(a.raw, "ECU_LOST", 8) || !strncmp(a.raw, "BT_LOST", 7))) ignitionOff(a.ms);
       continue;
     }
-    if (!gaugeOn) continue;
+    if (!gaugeOn) {
+      bool due = rtc.sleeps >= REST_FIRST && (!restAt || rtc.sleeps - restAt >= REST_EVERY);
+      if (due && !strcmp(a.cmd, "ATRV") && healthRest(a.raw)) restAt = rtc.sleeps;
+      continue;
+    }
     rawLogLine(a.ms, a.cmd, a.raw);
     healthFeed(a.ms, a.cmd, a.raw);
     if (!replay) obdFeed(engine, a.ms / 1000.0, a.cmd, a.raw);
@@ -294,7 +302,8 @@ void setup() {
   mode = rtcOk ? (Mode)rtc.mode : M_NORMAL;
   if (wake == ESP_SLEEP_WAKEUP_EXT0) mode = M_NORMAL;  // touched: show the gauge
   uint32_t sleeps = rtcOk ? rtc.sleeps : 0;
-  rtc = {RTC_MAGIC, M_NORMAL, sleeps};  // a crash in any mode comes back in normal mode
+  restAt = rtcOk ? rtc.restAt : 0;
+  rtc = {RTC_MAGIC, M_NORMAL, sleeps, restAt};  // a crash in any mode comes back in normal mode
   Serial.printf("#FW,%s,mode=%u,wake=%d,sleeps=%u,reset=%s\n", FW_VERSION, (unsigned)mode, (int)wake, (unsigned)sleeps,
                 resetText());
 

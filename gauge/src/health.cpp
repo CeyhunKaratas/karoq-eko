@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 
+#include "battery.h"
 #include "dtc_parse.h"
 #include "store.h"
 
@@ -89,65 +90,30 @@ void healthNewFaultsShown() {
 const char* healthFaultsNow() { return nowText.c_str(); }
 
 // battery
-// rest: last voltage before the engine starts; crank: lowest value from 3 s before to 2 s after
-// the start; charge: average 60-120 s after the start.
-static float restV = 0, crankMin = 0, chargeSum = 0;
-static int chargeN = 0;
-static uint32_t startMs = 0;
-static bool written = false;
-static int rpmNow = -1;
-struct VS { uint32_t ms; float v; };
-static VS ring[24];
-static int ringHead = 0, ringCount = 0;
+static BatteryWatch battery;
 
-static void batteryWrite() {
-  if (written || restV <= 0) return;
-  char at[24], line[100];
+static void batteryLine(const char* kind, float v) {
+  char at[24], line[80];
   clockIso(at, sizeof(at));
-  char crank[12] = "", charge[12] = "";
-  if (crankMin > 0) snprintf(crank, sizeof(crank), "%.2f", crankMin);
-  if (chargeN) snprintf(charge, sizeof(charge), "%.2f", chargeSum / chargeN);
-  snprintf(line, sizeof(line), "%s,%.2f,%s,%s", at, restV, crank, charge);
-  storeAppendCsv("/battery.csv", "at,rest_v,crank_min_v,charge_v", line);
-  written = true;
+  snprintf(line, sizeof(line), "%s,%s,%s,%.2f", at, rawLogName(), kind, v);
+  storeAppendCsv("/battery.csv", "at,log,kind,volts", line);
 }
 
-static void feedVolts(uint32_t ms, float v) {
-  if (v < 5 || v > 20) return;
-  if (!startMs) {
-    if (rpmNow < 400) restV = v;  // engine not running yet
-    ring[ringHead] = {ms, v};
-    ringHead = (ringHead + 1) % 24;
-    if (ringCount < 24) ringCount++;
-    return;
-  }
-  if (ms - startMs <= 2000 && (crankMin == 0 || v < crankMin)) crankMin = v;
-  if (ms - startMs >= 60000 && ms - startMs <= 120000) { chargeSum += v; chargeN++; }
-  if (ms - startMs > 120000 && chargeN) batteryWrite();
+static void batteryStore() {
+  BatteryValue b;
+  while (battery.next(&b)) batteryLine(b.kind, b.volts);
 }
 
-static void feedRpm(uint32_t ms, int rpm) {
-  rpmNow = rpm;
-  if (startMs || rpm < 400) return;
-  startMs = ms;
-  // the voltage dip happened just before the engine reached 400 rpm
-  for (int i = 0; i < ringCount; i++)
-    if (startMs - ring[i].ms <= 3000 && (crankMin == 0 || ring[i].v < crankMin)) crankMin = ring[i].v;
-  // rest voltage: before the dip, take the highest of the older samples
-  float rest = 0;
-  for (int i = 0; i < ringCount; i++)
-    if (startMs - ring[i].ms > 3000 && ring[i].v > rest) rest = ring[i].v;
-  if (rest > 0) restV = rest;
+void healthIgnitionOff(uint32_t ms) {
+  battery.ignitionOff(ms);
+  batteryStore();
 }
 
-void healthIgnitionOff(uint32_t) {
-  batteryWrite();
-  // next ignition cycle (USB power may stay on): measure again
-  restV = crankMin = chargeSum = 0;
-  chargeN = 0;
-  startMs = 0;
-  written = false;
-  ringCount = ringHead = 0;
+bool healthRest(const char* raw) {
+  float v = atof(raw);
+  if (v < 5 || v > BatteryWatch::ENGINE_OFF_MAX_V) return false;
+  batteryLine("rest", v);
+  return true;
 }
 
 // feed
@@ -167,13 +133,16 @@ void healthFeed(uint32_t ms, const char* cmd, const char* raw) {
   for (auto& k : kinds)
     if (!strcmp(cmd, k.svc)) { feedDtc(k, raw); return; }
   if (!strcmp(cmd, "ATRV")) {
-    float v = atof(raw);  // "12.4V"
-    feedVolts(ms, v);
+    battery.volts(ms, atof(raw));  // "12.4V"
+    batteryStore();
   } else if (!strcmp(cmd, "010C")) {
     const char* p = strstr(raw, "410C");
     if (p && strlen(p) >= 8) {
       char h[5] = {p[4], p[5], p[6], p[7], 0};
-      feedRpm(ms, (int)strtol(h, nullptr, 16) / 4);
+      battery.rpm(ms, (int)strtol(h, nullptr, 16) / 4);
+      batteryStore();
+    } else if (strstr(raw, "7F01")) {
+      battery.rpmRefused(ms);
     }
   }
 }
